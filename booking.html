@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Book a Free Meeting — Rakshit</title>
+  <link rel="stylesheet" href="style.css">
+    <style>
+    /* Small page-specific overrides */
+    body { padding-top: 80px; }
+    .booking-container { max-width: 760px; margin: 40px auto; padding: 28px; background: rgba(255,255,255,0.03); border-radius: 14px; }
+    .booking-row { display:flex; gap:12px; align-items:center; margin-bottom:12px; }
+    label { width:120px; color:#cccccc; font-weight:600; }
+    .slot-list { display:flex; flex-wrap:wrap; gap:8px; margin-top:8px; }
+    /* moved .slot styles to external stylesheet to keep button styles consistent */
+    .small { font-size:0.95rem; color:#bbbbbb; }
+    .actions { display:flex; gap:12px; margin-top:18px; }
+    .back-link { color:#4ecdc4; text-decoration:none; }
+    @media (max-width:640px){ .booking-row { flex-direction:column; align-items:flex-start;} label{width:100%} }
+  </style>
+</head>
+<body>
+  <header class="header" style="position:fixed;left:0;right:0;top:0;z-index:1000;">
+    <nav class="nav"><div class="nav-container"><div class="logo" aria-label="Rakshit"><a href="index.html" style="color:inherit; text-decoration:none">Rakshit</a></div></div></nav>
+  </header>
+
+  <main>
+    <div class="booking-container">
+      <h1>Book a Free 30‑minute Meeting</h1>
+      <p class="small">Choose a date and time that works for you. I'll confirm by email. This is a lightweight scheduler</p>
+
+      <div class="booking-row">
+        <label for="name">Your name</label>
+        <input id="name" type="text" placeholder="Full name" style="flex:1;padding:10px;border-radius:8px;background:rgba(44,62,80,0.06);border:1px solid rgba(255,255,255,0.06);color:#fff" />
+      </div>
+
+      <div class="booking-row">
+        <label for="email">Your email</label>
+        <input id="email" type="email" placeholder="you@example.com" style="flex:1;padding:10px;border-radius:8px;background:rgba(44,62,80,0.06);border:1px solid rgba(255,255,255,0.06);color:#fff" />
+      </div>
+
+      <div class="booking-row">
+        <label for="date">Choose date</label>
+        <input id="date" type="date" style="padding:10px;border-radius:8px;background:rgba(44,62,80,0.06);border:1px solid rgba(255,255,255,0.06);color:#fff" />
+      </div>
+
+      <div class="booking-row">
+        <label>Available times</label>
+        <div style="flex:1">
+          <div id="slots" class="slot-list"></div>
+          <div id="no-slots" class="small" style="display:none;margin-top:8px;color:#ffb3b3">No slots available for this date.</div>
+        </div>
+      </div>
+
+      <div class="booking-row">
+        <label for="message">Notes</label>
+        <textarea id="message" placeholder="Short summary of your project or goals (optional)" style="font-family:Verdana, Geneva, Tahoma, sans-serif; flex:1;padding:10px;border-radius:8px;background:rgba(44,62,80,0.06);border:1px solid rgba(255,255,255,0.06);color:#fff;min-height:80px"></textarea>
+      </div>
+
+      <div style="margin-top:10px; display:flex; gap:12px; align-items:center; flex-wrap:wrap">
+        <button id="confirm" class="cta-button primary">Request Meeting</button>
+        <button id="open-calendly" class="cta-button secondary" type="button">Schedule with Calendly</button>
+        <a href="index.html" class="cta-button secondary back-link" style="text-decoration:none">← Back to portfolio</a>
+      </div>
+
+      <div id="result" style="margin-top:18px;display:none" class="small"></div>
+    </div>
+  </main>
+  <script src="https://calendly.com/rakshitmagan/30min" async></script>
+  <script>
+    // Local-only booking flow (no Supabase). Uses localStorage for testing.
+    const SLOTS = ["09:00","10:00","11:00","14:00","15:00","16:00"];
+    const slotsEl = document.getElementById('slots');
+    const noSlotsEl = document.getElementById('no-slots');
+    const dateInput = document.getElementById('date');
+    const confirmBtn = document.getElementById('confirm');
+    const resultEl = document.getElementById('result');
+    let selectedSlot = null;
+
+    // show user's timezone
+    (function(){
+      try{ const tz = Intl.DateTimeFormat().resolvedOptions().timeZone; if(tz){
+        const el = document.createElement('div'); el.className='small'; el.style.marginTop='6px'; el.textContent = 'Times shown in your timezone: ' + tz; document.querySelector('.booking-container').insertBefore(el, document.querySelector('.booking-container').children[3]);
+      }}catch(e){}
+    })();
+
+    function loadBookingsLocal(){ try{ return JSON.parse(localStorage.getItem('portfolio_bookings_local')||'[]'); }catch(e){ return []; } }
+    function saveBookingLocal(b){ const arr = loadBookingsLocal(); arr.push(b); localStorage.setItem('portfolio_bookings_local', JSON.stringify(arr)); return b; }
+
+    function clearSlots(){ slotsEl.innerHTML = ''; selectedSlot = null; }
+
+    function renderSlotsFor(dateStr){
+      clearSlots();
+      if(!dateStr){ noSlotsEl.style.display='none'; return; }
+      const d = new Date(dateStr + 'T00:00');
+      const day = d.getDay(); // 0 Sun .. 6 Sat
+      // allow Mon-Fri only
+      if(day===0 || day===6){ noSlotsEl.style.display='block'; return; }
+      noSlotsEl.style.display='none';
+
+      const bookings = loadBookingsLocal().filter(b=>b.date===dateStr);
+
+      SLOTS.forEach(t=>{
+        const b = document.createElement('button');
+        b.type='button'; b.className='slot'; b.textContent=t;
+        if(bookings.some(x=>x.slot===t)){
+          b.disabled = true; b.style.opacity = 0.5; b.title = 'Already booked (local)';
+        } else {
+          b.addEventListener('click', ()=>{
+            Array.from(slotsEl.children).forEach(c=>c.classList.remove('selected'));
+            b.classList.add('selected'); selectedSlot = t; resultEl.style.display='none';
+          });
+        }
+        slotsEl.appendChild(b);
+      });
+    }
+
+    dateInput.addEventListener('change', ()=>{ renderSlotsFor(dateInput.value); resultEl.style.display='none'; });
+
+    function validate(){
+      const name = document.getElementById('name').value.trim();
+      const email = document.getElementById('email').value.trim();
+      const date = dateInput.value;
+      if(!name || !email || !date || !selectedSlot){ return 'Please provide name, email, select date and a time slot.'; }
+      const bookings = loadBookingsLocal().filter(b=>b.date===date && b.slot===selectedSlot);
+      if(bookings.length) return 'Selected slot is already booked — please choose another.';
+      return null;
+    }
+
+    function generateICS(name,email,date,slot){
+      const dtStart = date.replace(/-/g,'') + 'T' + slot.replace(':','') + '00';
+      let [hh,mm] = slot.split(':').map(Number);
+      mm += 30; if(mm>=60){ hh+=1; mm-=60; }
+      const hhStr = String(hh).padStart(2,'0');
+      const mmStr = String(mm).padStart(2,'0');
+      const dtEnd = date.replace(/-/g,'') + 'T' + hhStr + mmStr + '00';
+      const uid = 'meeting-' + Date.now() + '@rakshit.dev';
+      const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+      const ics = [
+        'BEGIN:VCALENDAR',
+        'VERSION:2.0',
+        'PRODID:-//Rakshit Portfolio//EN',
+        'BEGIN:VEVENT',
+        'UID:' + uid,
+        'DTSTAMP:' + dtStart,
+        'DTSTART:' + dtStart,
+        'DTEND:' + dtEnd,
+        'SUMMARY:Website meeting with ' + name,
+        'DESCRIPTION:Meeting requested by ' + name + ' (' + email + ')\nTimezone: ' + tz,
+        'END:VEVENT',
+        'END:VCALENDAR'
+      ].join('\r\n');
+      return new Blob([ics], { type: 'text/calendar' });
+    }
+
+    function confirmHandler(){
+      const err = validate();
+      if(err){ resultEl.style.display='block'; resultEl.style.color='#ff9b9b'; resultEl.textContent = err; return; }
+      const name = document.getElementById('name').value.trim();
+      const email = document.getElementById('email').value.trim();
+      const date = dateInput.value;
+      const message = document.getElementById('message').value.trim();
+
+      const booking = { name, email, date, slot: selectedSlot, created: Date.now() };
+      saveBookingLocal(booking);
+
+      const icsBlob = generateICS(name,email,date,selectedSlot);
+      const url = URL.createObjectURL(icsBlob);
+      const a = document.createElement('a'); a.href = url; a.download = 'meeting.ics'; a.textContent = 'Download .ics (add to calendar)';
+
+      resultEl.style.display='block'; resultEl.style.color='#bfffcf';
+      resultEl.innerHTML = 'Meeting saved locally for testing. Your mail client will open to send the request. <br/>';
+      resultEl.appendChild(a);
+
+      const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+      const subject = encodeURIComponent('Website meeting request: ' + name + ' — ' + date + ' ' + selectedSlot);
+      const body = encodeURIComponent('Name: ' + name + '\nEmail: ' + email + '\nDate: ' + date + '\nTime: ' + selectedSlot + '\nTimezone: ' + tz + '\n\nMessage:\n' + message);
+      setTimeout(()=> window.location.href = 'mailto:rakshitmagn@gmail.com?subject=' + subject + '&body=' + body, 300);
+
+      renderSlotsFor(date);
+    }
+
+    confirmBtn.addEventListener('click', confirmHandler);
+
+    (function(){ const d = new Date(); d.setDate(d.getDate()+1); const s = d.toISOString().slice(0,10); dateInput.value = s; renderSlotsFor(s); })();
+    
+    // Calendly popup button (replace with your Calendly URL)
+    const calendlyBtn = document.getElementById('open-calendly');
+    if(calendlyBtn){
+      calendlyBtn.addEventListener('click', ()=>{
+        const calendlyUrl = 'https://calendly.com/rakshitmagan/30min';
+        if(window.Calendly && typeof Calendly.initPopupWidget === 'function'){
+          Calendly.initPopupWidget({ url: calendlyUrl });
+        } else {
+          window.open(calendlyUrl, '_blank');
+        }
+      });
+    }
+  </script>
+</body>
+</html>
